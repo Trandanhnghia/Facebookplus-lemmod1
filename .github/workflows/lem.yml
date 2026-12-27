@@ -1,5 +1,7 @@
 name: Build LEM
 on: workflow_dispatch
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -12,7 +14,9 @@ jobs:
           [ -f src/Core/fishhook/fishhook.c ] || git clone --depth 1 https://github.com/facebook/fishhook.git src/Core/fishhook
       - uses: ./.github/actions/setup-theos
       - run: python3 build.py --no-ipa
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Facebook-Plus
-          path: packages/*
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir out
+          for z in packages/*.zip; do unzip -oj "$z" '*FacebookPlus.dylib' -d out && break; done
+          gh release create lem-${{ github.run_number }} out/FacebookPlus.dylib --title "LEM ${{ github.run_number }}" --notes ""
