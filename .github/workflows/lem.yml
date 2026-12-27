@@ -1,7 +1,6 @@
 name: Build LEM
 on: workflow_dispatch
-permissions:
-  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -9,14 +8,49 @@ jobs:
       THEOS: ${{ github.workspace }}/theos
     steps:
       - uses: actions/checkout@v4
-      - run: |
-          unzip -oq Facebook-Plus-1.1.5-LEM.zip
-          [ -f src/Core/fishhook/fishhook.c ] || git clone --depth 1 https://github.com/facebook/fishhook.git src/Core/fishhook
-      - uses: ./.github/actions/setup-theos
-      - run: python3 build.py --no-ipa
-      - env:
-          GH_TOKEN: ${{ github.token }}
+        with:
+          submodules: recursive
+
+      - name: Tim ma nguon
         run: |
-          mkdir out
-          for z in packages/*.zip; do unzip -oj "$z" '*FacebookPlus.dylib' -d out && break; done
-          gh release create lem-${{ github.run_number }} out/FacebookPlus.dylib --title "LEM ${{ github.run_number }}" --notes ""
+          if [ -z "$(find . -name build.py -not -path './theos/*')" ]; then
+            for z in $(find . -name '*.zip'); do unzip -oq "$z" -d unpacked; done
+          fi
+          F=$(find . -name build.py -not -path './theos/*' | head -1)
+          test -n "$F" || { echo "Khong thay build.py. Hay upload file zip ma nguon."; exit 1; }
+          echo "SRC=$(dirname "$F")" >> "$GITHUB_ENV"
+
+      - name: Lay fishhook (ma nguon thieu thu muc nay)
+        run: |
+          D="$SRC/src/Core/fishhook"
+          if [ ! -f "$D/fishhook.c" ]; then
+            rm -rf "$D"
+            git clone --quiet --depth 1 https://github.com/facebook/fishhook.git "$D"
+          fi
+
+      - name: Cai Theos
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends fakeroot rsync xz-utils libtinfo6
+          sudo update-alternatives --set fakeroot /usr/bin/fakeroot-sysv
+          git clone --quiet --recursive https://github.com/theos/theos.git "$THEOS"
+          curl -sSfL https://github.com/kabiroberai/swift-toolchain-linux/releases/download/v2.3.0/swift-5.8-ubuntu20.04.tar.xz | tar -xJf - -C "$THEOS/toolchain/"
+          curl -sSfL https://github.com/theos/sdks/releases/latest/download/iPhoneOS16.5.sdk.tar.xz | tar -xJf - -C "$THEOS/sdks/"
+          curl -sSfL -o "$THEOS/bin/ldid" https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_linux_x86_64
+          chmod +x "$THEOS/bin/ldid"
+          echo "$THEOS/bin" >> "$GITHUB_PATH"
+
+      - name: Build
+        run: |
+          cd "$SRC"
+          pip install --quiet Pillow python-dotenv
+          python3 build.py --no-ipa
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp packages/Facebook-Plus-v*.deb packages/Facebook-Plus-v*.zip "$GITHUB_WORKSPACE/out/"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Facebook-Plus
+          path: out/
+          if-no-files-found: error
